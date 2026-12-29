@@ -60,6 +60,13 @@ otherwise sit at rated current indefinitely, heating the windings and the
 driver for a holding torque this mechanism does not need. The shaft is
 therefore free to be turned by hand when the stepper is off.
 
+### Buzzer wiring
+
+| ESP32-S3 | Buzzer | Notes |
+| --- | --- | --- |
+| GPIO12 | + | **Active** buzzer, high = sound — see [Buzzer](#buzzer) |
+| GND | − | |
+
 ### Limit switches
 
 Three normally-closed switches, ported from
@@ -143,6 +150,16 @@ enters this repository and differs per unit.
 . ~/.espressif/tools/activate_idf_v6.0.2.sh
 idf.py -p /dev/cu.usbmodem5B8E1411611 flash monitor
 ```
+
+VS Code, once per laptop: copy the shared settings, then pick your own port
+and ESP-IDF in the ESP-IDF extension. It writes them into `settings.json`,
+which git ignores, so every laptop (macOS, Windows, Linux) keeps its own.
+
+```bash
+cp .vscode/settings.example.json .vscode/settings.json
+```
+
+Change a setting for everyone in `settings.example.json`, not in `settings.json`.
 
 In VS Code, use **Build, Flash and Monitor** (🔥) — it sequences the port
 handoff. A separate Serial Monitor holding the port makes flashing fail with
@@ -433,6 +450,29 @@ fire there; set the switch to trip first.
 
 Host tested (U43–U46); the design is in
 [`specs/008-pinch-stop`](../../specs/008-pinch-stop/spec.md).
+
+## Buzzer
+
+Spec [009](../../specs/009-open-close-buzzer/spec.md). An active buzzer on
+GPIO12 goes **beep beep, pause, beep beep, …** (2 × 120 ms, 120 ms apart, then
+640 ms: one cycle a second) for as long as the roof is opening or closing, and
+goes silent the moment it stops: at the top, at the bottom (GPIO9), on `s`, a
+pinch stop, a driver fault or the dead-man. A reversal restarts the cycle.
+
+The buzzer follows the actuator's duties, not the keys. They are checked after
+every command — console, web page and app all go through `controller_handle()`,
+so a start is heard at once — and on every current-sense frame, which catches
+every stop within 32 ms without a hook in each stop path. So a refused command,
+a repeated key, a speed change and the stepper make no sound of their own.
+
+The beeps never hold up the roof: `buzzer_start()` / `buzzer_stop()` only
+notify the buzzer task, which plays the cycle on its own. Count and timing are
+`BOARD_BUZZER_*` in `board_config.h`.
+
+Wired straight to the pin, the buzzer draws its current from GPIO12, which is
+set to its strongest drive (about 40 mA). That suits a small 3.3 V active
+buzzer. A 5 V or louder buzzer needs a transistor: GPIO12 → 1 kΩ → NPN base,
+the buzzer between 5 V and the collector, the emitter to GND.
 
 ## Web UI
 
@@ -927,6 +967,8 @@ the CMake file fails with a clear message if it is not.
 | U44 | `test_short_spikes_are_not_a_pinch` | Spikes shorter than the hold, with dips between, never add up to a stop |
 | U45 | `test_inrush_during_blanking_is_allowed` | Inrush under the inrush ceiling during blanking is not a pinch |
 | U46 | `test_start_against_an_obstruction_still_stops` | **Starting against an obstruction stops**: above the inrush ceiling at once, or at the trip level as soon as blanking ends |
+| U47 | `test_buzzer_follows_the_roof` | **The buzzer starts when the roof starts or reverses and stops when it stops**; a repeat, an idle frame, a refused command and the stepper change nothing |
+| U48 | `test_beep_cycle_repeats_beeps_gaps_and_a_pause` | The cycle is beep, gap, beep, pause, and repeats; zero beeps is silent |
 | U42 | `test_a_switch_edge_counts_only_if_it_stays_pressed` | **A switch edge stops a motor only if every read after it says pressed**; a spike (one high read, then low) or no reads is ignored. Bench 2026-12-15: `w` stopped at once with GPIO10 untouched |
 | U19 | `test_the_two_sides_never_overlap` | `c` and `w` are the stepper's energising commands, `f` is not, and over all 256 bytes no command is on both sides |
 
@@ -1071,6 +1113,17 @@ Test with a stick or a gloved hand first, never a bare hand until P02 and P03 pa
 | P04 | Start onto obstruction | roof blocked, then `r` | `Pinch` line | Stops; `e` then moves it away |
 | P05 | No false stop | full open and close at `5` and at `0` | No `Pinch` line | Roof-up and GPIO9 stops behave as before |
 | P06 | Pin voltage | meter on GPIO2 during P02 | Always < 3.3 V | — |
+
+### Buzzer
+
+| ID | Purpose | Input | Expected output | Expected behaviour |
+| --- | --- | --- | --- | --- |
+| Z01 | Silent at boot | reset the dock | `Buzz:  GPIO12, …` in the banner | No sound during or after reset |
+| Z02 | **Open** | roof down, `e` | Roof rises, then `roof up` | Beep beep every second from the start until the roof stops at the top, then silent |
+| Z03 | **Close** | stepper parked, `r` | Roof lowers until `actuator switch pressed` | Beep beep until the roof stops at the bottom, then silent |
+| Z04 | Stopped early | `e`, then `s` mid-travel | Roof stops | Silent at once, even mid-beep |
+| Z05 | Reverse | `e`, then `r` mid-travel | Direction changes | The cycle restarts on a beep and carries on |
+| Z06 | No beep | `5` on a still roof, `c` / `w`, a refused `r` (`Blocked: …`); `e` twice | — | Silent; the second `e` does not restart the cycle |
 
 ### Stepper and the interlock
 

@@ -16,6 +16,7 @@
 #include "nvs.h"
 #include "secrets.h"
 #include "actuator.h"
+#include "buzzer.h"
 #include "stepper_motor.h"
 
 static char s_last_event[CONTROLLER_REPLY_MAX] = "ready";
@@ -414,6 +415,27 @@ static void pinch_sync(uint32_t duty_a_before, uint32_t duty_b_before)
     }
 }
 
+// ---------------------------------------------------------------------------
+// Open/close buzzer (specs/009-open-close-buzzer)
+// ---------------------------------------------------------------------------
+// Beeps for as long as the roof moves. Judged from the duties, so a refused or
+// repeated key changes nothing. Followed after every command and on every
+// current-sense frame: every way of stopping the roof (s, a limit switch, the
+// roof-up timer or current, a pinch, a fault, the dead-man) zeroes the duties,
+// so the next frame (32 ms) silences it without a hook in each stop path.
+static motion_t s_buzz_motion = MOTION_NONE;    // under the lock
+
+static void buzz_follow(void)
+{
+    const motion_t now = actuator_motion_from_duties(actuator_duty_a(), actuator_duty_b());
+    switch (buzz_on_motion(s_buzz_motion, now)) {
+    case BUZZ_START: buzzer_start(); break;
+    case BUZZ_STOP:  buzzer_stop();  break;
+    case BUZZ_KEEP:  break;
+    }
+    s_buzz_motion = now;
+}
+
 static void stop_actuator_and_say(const char *text)
 {
     up_timer_cancel();
@@ -438,6 +460,8 @@ static void on_current(uint32_t r_mv, uint32_t l_mv)
     s_motor_ma   = is_mv_to_motor_ma(r_mv, BOARD_CURRENT_SENSE_OHMS, BOARD_BTS7960_K_ILIS);
     s_is_l_mv    = l_mv;
     s_motor_l_ma = is_mv_to_motor_ma(l_mv, BOARD_CURRENT_SENSE_OHMS, BOARD_BTS7960_K_ILIS);
+
+    buzz_follow();                          // catches every stop path (spec 009)
 
     const motion_t m = actuator_motion_from_duties(actuator_duty_a(), actuator_duty_b());
     if (m != s_pinch_motion) {
@@ -497,6 +521,7 @@ void controller_init(void)
     s_lock = xSemaphoreCreateRecursiveMutex();
     configASSERT(s_lock);
     actuator_init();                        // actuator off before anything can command it
+    buzzer_init();                          // and the buzzer silent (spec 009 FR-6)
     stepper_motor_init();                   // and the stepper's coils released
     // The host-tested mapping must agree with the preprocessor's choice.
     configASSERT(limit_guarded_actuator_motion(BOARD_LIMIT_ACTUATOR_GUARDS_PIN,
@@ -520,6 +545,7 @@ bool controller_handle(uint8_t c, char *reply, size_t reply_len)
     const bool handled = handle_locked(c, reply, reply_len);
     up_timer_sync(command_parse(c));
     pinch_sync(duty_a, duty_b);
+    buzz_follow();                          // a start is heard at once
     if (roof_up_latched() != was_up) {
         roof_up_maybe_changed();            // closing started: the top is behind us
     }

@@ -242,6 +242,32 @@ bool pinch_detector_feed(pinch_detector_t *d, uint32_t dt_ms, uint32_t motor_ma,
     return d->high_ms >= p->hold_ms;
 }
 
+static bool roof_moving(motion_t m)
+{
+    return m == MOTION_ACTUATOR_A || m == MOTION_ACTUATOR_B;
+}
+
+buzz_action_t buzz_on_motion(motion_t before, motion_t after)
+{
+    if (roof_moving(after)) {
+        return after != before ? BUZZ_START : BUZZ_KEEP;
+    }
+    return roof_moving(before) ? BUZZ_STOP : BUZZ_KEEP;
+}
+
+bool buzz_step(uint32_t i, uint32_t beeps, uint32_t beep_ms, uint32_t gap_ms,
+               uint32_t pause_ms, bool *on, uint32_t *ms)
+{
+    if (beeps == 0) {
+        return false;
+    }
+    const uint32_t steps = 2 * beeps;       // beep, gap, ..., beep, pause
+    const uint32_t k = i % steps;
+    *on = (k % 2) == 0;
+    *ms = *on ? beep_ms : (k == steps - 1 ? pause_ms : gap_ms);
+    return true;
+}
+
 int speed_clamp(int pct)
 {
     if (pct > 100)            return 100;

@@ -82,3 +82,8 @@ Desktop.ini
 
 # host unit-test build directory
 build-host/
+
+# VS Code: each laptop's own port, ESP-IDF path and clangd path. The ESP-IDF
+# extension writes these into settings.json, so it is not shared. Start from
+# .vscode/settings.example.json: cp .vscode/settings.example.json .vscode/settings.json
+.vscode/settings.json

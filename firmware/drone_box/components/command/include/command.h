@@ -220,6 +220,26 @@ void pinch_detector_reset(pinch_detector_t *d);
 bool pinch_detector_feed(pinch_detector_t *d, uint32_t dt_ms, uint32_t motor_ma,
                          const pinch_params_t *p);
 
+// ---------------------------------------------------------------------------
+// Open/close buzzer (spec 009)
+// ---------------------------------------------------------------------------
+
+typedef enum {
+    BUZZ_KEEP,      // carry on as before: beeping or silent
+    BUZZ_START,     // the roof started opening or closing, or reversed: (re)start
+    BUZZ_STOP,      // the roof stopped: silent now
+} buzz_action_t;
+
+// What the buzzer does when the actuator's motion goes from `before` to
+// `after`. It beeps for as long as the roof moves; the stepper never counts.
+buzz_action_t buzz_on_motion(motion_t before, motion_t after);
+
+// Step `i` of the endless beep cycle: `beeps` beeps of `beep_ms`, `gap_ms`
+// apart, then `pause_ms` of silence, and round again (`i` wraps). Writes the
+// level and how long it lasts. False only when `beeps` is zero.
+bool buzz_step(uint32_t i, uint32_t beeps, uint32_t beep_ms, uint32_t gap_ms,
+               uint32_t pause_ms, bool *on, uint32_t *ms);
+
 // Raise a speed below the stall floor up to it. Returns the usable percent.
 int speed_clamp(int pct);
 

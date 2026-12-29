@@ -622,6 +622,56 @@ static void test_start_against_an_obstruction_still_stops(void)
     TEST_ASSERT_TRUE(pinch_run(&d, 4, 3000));
 }
 
+// U47: the buzzer follows the roof: it starts (or restarts) when the roof
+// starts opening or closing or reverses, stops when the roof stops, and
+// ignores everything else -- a repeat, a refused command, the stepper.
+static void test_buzzer_follows_the_roof(void)
+{
+    const motion_t A = MOTION_ACTUATOR_A, B = MOTION_ACTUATOR_B, N = MOTION_NONE;
+
+    TEST_ASSERT_EQUAL(BUZZ_START, buzz_on_motion(N, A));                   // open
+    TEST_ASSERT_EQUAL(BUZZ_START, buzz_on_motion(N, B));                   // close
+    TEST_ASSERT_EQUAL(BUZZ_START, buzz_on_motion(A, B));                   // reverse
+    TEST_ASSERT_EQUAL(BUZZ_START, buzz_on_motion(B, A));
+    TEST_ASSERT_EQUAL(BUZZ_START, buzz_on_motion(MOTION_STEPPER_CW, A));
+
+    TEST_ASSERT_EQUAL(BUZZ_STOP, buzz_on_motion(A, N));                    // top, s, pinch
+    TEST_ASSERT_EQUAL(BUZZ_STOP, buzz_on_motion(B, N));                    // bottom
+    TEST_ASSERT_EQUAL(BUZZ_STOP, buzz_on_motion(A, MOTION_STEPPER_CW));
+
+    TEST_ASSERT_EQUAL(BUZZ_KEEP, buzz_on_motion(A, A));                    // repeat, speed
+    TEST_ASSERT_EQUAL(BUZZ_KEEP, buzz_on_motion(B, B));
+    TEST_ASSERT_EQUAL(BUZZ_KEEP, buzz_on_motion(N, N));                    // refused, idle frame
+    TEST_ASSERT_EQUAL(BUZZ_KEEP, buzz_on_motion(N, MOTION_STEPPER_CW));    // stepper
+    TEST_ASSERT_EQUAL(BUZZ_KEEP, buzz_on_motion(N, MOTION_STEPPER_CCW));
+    TEST_ASSERT_EQUAL(BUZZ_KEEP, buzz_on_motion(MOTION_STEPPER_CW, N));
+}
+
+// U48: the cycle is beep, gap, beep, pause -- and round again, for as long as
+// it is asked to play.
+static void test_beep_cycle_repeats_beeps_gaps_and_a_pause(void)
+{
+    bool on = false;
+    uint32_t ms = 0;
+    const uint32_t want_on[4] = { 1, 0, 1, 0 };
+    const uint32_t want_ms[4] = { 120, 100, 120, 640 };
+
+    for (uint32_t i = 0; i < 12; i++) {                             // three cycles
+        TEST_ASSERT_TRUE(buzz_step(i, 2, 120, 100, 640, &on, &ms));
+        TEST_ASSERT_EQUAL(want_on[i % 4], on);
+        TEST_ASSERT_EQUAL_UINT32(want_ms[i % 4], ms);
+    }
+
+    TEST_ASSERT_TRUE(buzz_step(0, 1, 50, 100, 300, &on, &ms));      // one beep: no gap
+    TEST_ASSERT_TRUE(on);  TEST_ASSERT_EQUAL_UINT32(50, ms);
+    TEST_ASSERT_TRUE(buzz_step(1, 1, 50, 100, 300, &on, &ms));
+    TEST_ASSERT_FALSE(on); TEST_ASSERT_EQUAL_UINT32(300, ms);
+    TEST_ASSERT_TRUE(buzz_step(2, 1, 50, 100, 300, &on, &ms));
+    TEST_ASSERT_TRUE(on);
+
+    TEST_ASSERT_FALSE(buzz_step(0, 0, 50, 100, 300, &on, &ms));     // no beeps at all
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -676,6 +726,8 @@ int main(void)
     RUN_TEST(test_short_spikes_are_not_a_pinch);
     RUN_TEST(test_inrush_during_blanking_is_allowed);
     RUN_TEST(test_start_against_an_obstruction_still_stops);
+    RUN_TEST(test_buzzer_follows_the_roof);
+    RUN_TEST(test_beep_cycle_repeats_beeps_gaps_and_a_pause);
 
     return UNITY_END();
 }

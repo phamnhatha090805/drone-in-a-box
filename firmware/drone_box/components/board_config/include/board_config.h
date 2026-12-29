@@ -281,6 +281,23 @@
 #define BOARD_PINCH_RETRACT_MA     1200   // roof down, L_IS: the hand-trap direction
 #define BOARD_PINCH_HOLD_MS        100
 
+// Open/close buzzer (specs/009-open-close-buzzer). An ACTIVE buzzer -- it
+// sounds by itself when powered -- wired straight to the pin:
+//   GPIO12 -- buzzer +, buzzer - -- GND. Pin high = sound.
+// GPIO12 is not a strapping pin and is clear of flash/PSRAM and USB.
+//
+// "beep beep", pause, "beep beep", ... for as long as the roof is opening or
+// closing; silent the moment it stops, for any reason. The pin is
+// set to its strongest drive, about 40 mA: enough for a small 3.3 V active
+// buzzer (most draw 20-30 mA). A louder or 5 V buzzer needs a transistor:
+//   GPIO12 -- 1k -- NPN base, buzzer between 5 V and the collector, emitter to GND.
+// FreeRTOS ticks at 100 Hz here: keep the times in multiples of 10 ms.
+#define BOARD_BUZZER_PIN       12
+#define BOARD_BUZZER_BEEPS     2
+#define BOARD_BUZZER_BEEP_MS   120
+#define BOARD_BUZZER_GAP_MS    120
+#define BOARD_BUZZER_PAUSE_MS  640    // after the last beep: one cycle a second
+
 // ===========================================================================
 // Safety: the dead-man switch
 // ===========================================================================
